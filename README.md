@@ -38,7 +38,7 @@ parking_car/
     ├── 2012-09-11_15_16_58_jpg.rf.61d961a8....csv
     ├── 2012-09-11_15_16_58_jpg.rf.61d961a8....png
     └── ... (3.128 file .csv và 3.128 file .png)
-
+```
 ## 3. Dữ liệu
 
 ### 3.1. Nguồn gốc
