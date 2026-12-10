@@ -1,11 +1,12 @@
 """
-TV5: Giao diện mô phỏng 2D (1 khung bản đồ lớn duy nhất) dẫn đường dòng xe nối tiếp nhau.
+TV5: Giao diện mô phỏng 2D (1 khung bản đồ duy nhất) kết nối trực tiếp với module TV4.
 
-- Giao diện 1 khung bản đồ duy nhất ở chính giữa (không đa cửa sổ, không chia đôi màn hình).
-- Hỗ trợ dòng xe nối tiếp nhau đi vào cổng (bấm '+ Cho Xe vào bãi' nhiều lần liên tiếp hoặc
-  bật 'Tự động nối tiếp (5s / xe)' để cứ mỗi 5 giây có thêm 1 xe mới đi vào cổng).
-- Khi các xe đang lăn bánh trên lối đi (1): bản đồ 2D giữ nguyên 100%.
-- Đúng khoảnh khắc từng xe đi vào nằm gọn trong ô đích của mình: ô đó mới đổi từ Xanh (2) -> Đỏ (3).
+Quy tắc vận hành đồng nhất 100% với TV4 (sử dụng chung class ParkingLotManager):
+- Giao diện 1 khung bản đồ lớn duy nhất ở chính giữa (không đa cửa sổ, không bật popup phụ).
+- Chỉ có 1 nút thêm xe duy nhất ('🚗 Cho Xe vào bãi') — không tự động sinh xe.
+- Bắt buộc đủ khoảng cách tối thiểu 5.0 giây với xe vào trước mới được phép cho xe tiếp theo qua cổng.
+- Khi các xe đang di chuyển trên lối đi (1): bản đồ 2D giữ nguyên 100%.
+- Đúng thời điểm xe đi hết lộ trình vào nằm gọn trong ô đích: ô đó mới đổi từ Xanh (2) -> Đỏ (3).
 
 Chạy trực tiếp:
     python tv5_simulator_gui.py
@@ -17,12 +18,13 @@ import tkinter as tk
 from tv4_backtracking_multi_car import (
     BLOCKED,
     EMPTY_SPOT,
+    GATE_GAP_SEC,
     OCCUPIED,
     OUT_OF_VIEW,
     ROAD,
+    ParkingLotManager,
     count_parking_spots,
     discover_dataset_files,
-    find_entry_gate,
     find_path_backtracking,
     format_spot_vn,
     load_grid_csv,
@@ -47,15 +49,13 @@ CAR_COLORS = [
 ]
 
 
-class SingleMapSequentialGUI:
-    GATE_GAP_SEC = 5.0             # Bắt buộc cách xe trước đủ 5.0 giây mới được cho xe sau vào
-    CAR_SPEED_CELLS_PER_SEC = 1.2  # Vận tốc xe (đường 10-15 bước đi mất ~8s-12s nên sau 5s xe trước vẫn đang chạy)
-    FRAME_INTERVAL_MS = 25         # ~40 FPS mượt mà
+class ParkingSimulatorGUI:
+    FRAME_INTERVAL_MS = 25  # Tần số làm mới giao diện (~40 FPS mượt mà)
 
     def __init__(self, root, csv_files):
         self.root = root
         self.csv_files = csv_files
-        self.root.title("Mô phỏng Tìm chỗ đỗ xe bằng Thuật toán Quay lui (Xe nối tiếp xe)")
+        self.root.title("Mô phỏng Tìm chỗ đỗ xe bằng Thuật toán Quay lui (Backtracking)")
         self.root.configure(bg="#0f172a")
 
         # Căn 1 khung bản đồ to, rõ nét vừa khít chính giữa màn hình laptop
@@ -70,18 +70,14 @@ class SingleMapSequentialGUI:
         self.root.geometry(f"{win_w}x{win_h}+{(sw - win_w) // 2}+{max(10, (sh - win_h) // 2 - 15)}")
 
         self.frame_idx = 0
-        self.grid = []
-        self.entry_node = (11, 35)
+        self.manager = None        # Dùng trực tiếp ParkingLotManager từ module TV4
         self.cell_rects = {}
 
-        # Đồng hồ mô phỏng & danh sách xe nối đuôi nhau
+        # Trạng thái đồng hồ thời gian thực
         self.timer_id = None
-        self.mode = "idle"            # "idle" | "cars" | "trace"
-        self.sim_clock_start = 0.0
+        self.mode = "idle"         # "idle" | "cars" | "trace"
+        self.clock_origin = None
         self.sim_elapsed = 0.0
-        self.last_spawn_wall_t = None # Thời điểm thực tế xe gần nhất đi vào cổng
-        self.car_counter = 0
-        self.active_cars = []         # Mỗi xe: {"num", "name", "spawn_t", "duration", "path", "colors", "parked"}
 
         # Trạng thái vẽ vết Quay lui dò đường
         self.trace_list = []
@@ -143,12 +139,12 @@ class SingleMapSequentialGUI:
                     bg=color, fg="white", relief=tk.FLAT, padx=8, pady=2
                 ).pack(side=tk.LEFT, padx=2)
 
-        # 2. Thanh nút điều khiển (chỉ 1 nút thêm xe duy nhất, bắt buộc cách nhau 5s)
+        # 2. Thanh nút điều khiển (đúng 1 nút thêm xe duy nhất, bắt buộc cách nhau 5.0s)
         bar = tk.Frame(self.root, bg="#0f172a", padx=14, pady=8)
         bar.pack(fill=tk.X)
 
         self.add_car_btn = tk.Button(
-            bar, text="🚗 Cho Xe vào bãi", command=self.on_add_next_car,
+            bar, text="🚗 Cho Xe vào bãi", command=self.on_click_add_car,
             bg="#16a34a", fg="white", font=("Segoe UI", 10, "bold"), relief=tk.FLAT, padx=14, pady=6
         )
         self.add_car_btn.pack(side=tk.LEFT, padx=4)
@@ -194,7 +190,7 @@ class SingleMapSequentialGUI:
             fg="#fbbf24", bg="#1e293b", font=("Segoe UI", 9, "italic")
         ).pack(side=tk.RIGHT, padx=6)
 
-        # 4. Hộp nhật ký hiển thị dòng xe nối tiếp bên dưới bản đồ
+        # 4. Hộp nhật ký sự kiện ngay bên dưới bản đồ
         self.log_box = tk.Text(
             self.root, height=6, bg="#1e293b", fg="#e2e8f0",
             font=("Segoe UI", 9), relief=tk.FLAT, padx=12, pady=8, wrap=tk.WORD
@@ -212,7 +208,7 @@ class SingleMapSequentialGUI:
         self.mode = "idle"
         self.add_car_btn.configure(text="🚗 Cho Xe vào bãi", bg="#16a34a")
 
-    def _clear_trace_only(self):
+    def _clear_trace(self):
         self.trace_list = []
         self.trace_pos = 0
         self.explored_cells.clear()
@@ -227,28 +223,38 @@ class SingleMapSequentialGUI:
         else:
             self._log(f"⚠ Vui lòng nhập số thứ tự ảnh từ 0 đến {len(self.csv_files) - 1}.")
 
+    def _current_time_sec(self):
+        if self.clock_origin is None:
+            return 0.0
+        return time.perf_counter() - self.clock_origin
+
     def _update_title(self):
-        occ, emp = count_parking_spots(self.grid)
+        occ, emp = count_parking_spots(self.manager.grid)
         csv_name = self.csv_files[self.frame_idx].name[:19]
-        moving_cnt = sum(not c["parked"] for c in self.active_cars)
-        moving_txt = f" | Đang di chuyển trên đường: {moving_cnt} xe" if moving_cnt else ""
+        moving_cnt = sum(not c["parked"] for c in self.manager.cars)
+        moving_txt = f" | Đang di chuyển: {moving_cnt} xe" if moving_cnt else ""
         self.map_title.configure(
             text=f"TÌNH HUỐNG #{self.frame_idx} ({csv_name}) — ĐÃ ĐỖ: {occ}/{occ + emp} XE (CÒN {emp} Ô TRỐNG){moving_txt}"
         )
 
+    def _update_button_label(self, now_sec):
+        rem = self.manager.remaining_cooldown(now_sec)
+        if rem > 0.05:
+            self.add_car_btn.configure(text=f"⏳ Đợi {rem:.1f}s (cách xe trước {GATE_GAP_SEC:.0f}s)", bg="#64748b")
+        else:
+            self.add_car_btn.configure(text="🚗 Cho Xe vào bãi", bg="#16a34a")
+
     def load_frame(self, idx):
         self._stop_timer()
-        self._clear_trace_only()
-        self.active_cars.clear()
-        self.car_counter = 0
+        self._clear_trace()
+        self.clock_origin = None
         self.sim_elapsed = 0.0
-        self.last_spawn_wall_t = None
 
         self.frame_idx = max(0, min(len(self.csv_files) - 1, idx))
         self.idx_var.set(str(self.frame_idx))
 
-        self.grid = load_grid_csv(self.csv_files[self.frame_idx])
-        self.entry_node = find_entry_gate(self.grid)
+        grid = load_grid_csv(self.csv_files[self.frame_idx])
+        self.manager = ParkingLotManager(grid)
         self.clock_lbl.configure(text="t = 0.0s")
 
         self._draw_base_grid()
@@ -256,139 +262,104 @@ class SingleMapSequentialGUI:
         self._redraw_overlay()
 
         self.log_box.delete("1.0", tk.END)
-        occ, emp = count_parking_spots(self.grid)
+        occ, emp = count_parking_spots(self.manager.grid)
         self._log(
             f"📌 Đã nạp Tình huống #{self.frame_idx}: hiện có {occ} xe đang đỗ, còn {emp} chỗ trống.\n"
-            f"👉 Bấm '🚗 Cho Xe vào bãi' để thả xe đi vào (xe sau phải cách xe trước đủ 5.0 giây mới được vào)!"
+            f"👉 Bấm '🚗 Cho Xe vào bãi' để cho xe đi vào (xe sau phải cách xe trước đủ {GATE_GAP_SEC:.0f} giây mới được vào)!"
         )
 
     # ------------------------------------------------------------------
-    # THẢ XE VÀO BÃI (1 NÚT DUY NHẤT - BẮT BUỘC ĐỦ KHOẢNG CÁCH 5 GIÂY VỚI XE TRƯỚC)
+    # XỬ LÝ NÚT 'CHO XE VÀO BÃI' (GỌI TRỰC TIẾP ParkingLotManager CỦA TV4)
     # ------------------------------------------------------------------
 
-    def _remaining_cooldown_sec(self):
-        """Số giây còn phải đợi để đủ khoảng cách 5.0s so với xe vào trước đó."""
-        if self.last_spawn_wall_t is None:
-            return 0.0
-        elapsed_since_last = time.perf_counter() - self.last_spawn_wall_t
-        return max(0.0, self.GATE_GAP_SEC - elapsed_since_last)
+    def on_click_add_car(self):
+        if self.mode == "trace":
+            self._stop_timer()
+        self._clear_trace()
 
-    def _update_add_button_state(self):
-        rem = self._remaining_cooldown_sec()
-        if rem > 0.05:
-            self.add_car_btn.configure(text=f"⏳ Đợi {rem:.1f}s (cách xe trước 5s)", bg="#64748b")
-        else:
-            self.add_car_btn.configure(text="🚗 Cho Xe vào bãi", bg="#16a34a")
+        if self.clock_origin is None:
+            self.clock_origin = time.perf_counter()
 
-    def _ensure_car_clock_running(self):
-        if self.mode != "cars":
-            if self.mode == "trace":
-                self._stop_timer()
-            self._clear_trace_only()
-            self.mode = "cars"
-            now = time.perf_counter()
-            if self.car_counter == 0:
-                self.sim_elapsed = 0.0
-            self.sim_clock_start = now - self.sim_elapsed
-            self.timer_id = self.root.after(self.FRAME_INTERVAL_MS, self._step_cars_loop)
+        now_sec = self._current_time_sec()
+        status, info = self.manager.request_car_entry(now_sec)
 
-    def on_add_next_car(self):
-        """Bấm cho xe vào bãi — chặn nếu chưa đủ khoảng cách 5.0 giây với xe trước."""
-        rem = self._remaining_cooldown_sec()
-        if rem > 0.0:
-            passed = self.GATE_GAP_SEC - rem
+        if status == "COOLDOWN":
             self._log(
-                f"⏳ Chưa được vào! Xe trước mới vào được {passed:.1f}s — phải đủ khoảng cách 5.0s mới cho xe tiếp theo vào (đợi thêm {rem:.1f}s)."
+                f"⏳ Chưa được vào! Xe trước mới qua cổng {info['passed_sec']:.1f}s — "
+                f"phải đủ khoảng cách {GATE_GAP_SEC:.1f}s mới được vào (đợi thêm {info['wait_sec']:.1f}s)."
             )
             return
 
-        reserved = {c["path"][-1] for c in self.active_cars if not c["parked"]}
-        path, stats, _ = find_path_backtracking(self.grid, self.entry_node, reserved_spots=reserved)
-        occ, _ = count_parking_spots(self.grid)
-
-        if not path:
-            self._log("❌ Bãi đã hết chỗ trống khả dụng -> Xe không thể vào bãi!")
+        if status == "FULL":
+            self._log("❌ Bãi đã hết chỗ trống khả dụng -> Không thể nhận thêm xe!")
             return
 
-        self._ensure_car_clock_running()
-        now = time.perf_counter()
-        self.sim_elapsed = now - self.sim_clock_start
-        self.last_spawn_wall_t = now
-
-        self.car_counter += 1
-        num = self.car_counter
-        travel_duration = (len(path) - 1) / self.CAR_SPEED_CELLS_PER_SEC
-
-        car = {
-            "num": num,
-            "name": f"Xe {num}",
-            "spawn_t": self.sim_elapsed,
-            "duration": max(0.5, travel_duration),
-            "path": path,
-            "colors": CAR_COLORS[(num - 1) % len(CAR_COLORS)],
-            "parked": False,
-        }
-        self.active_cars.append(car)
-        self._update_add_button_state()
-        self._update_title()
+        # status == "ENTERED"
+        car = info
+        car["colors"] = CAR_COLORS[(car["num"] - 1) % len(CAR_COLORS)]
+        occ, _ = count_parking_spots(self.manager.grid)
         self._log(
-            f"• [t = {self.sim_elapsed:.1f}s] 🚗 {car['name']} vào cổng -> đi tới ({format_spot_vn(path[-1])}), "
-            f"cách {stats['cost']} bước. Chỉ dẫn: {summarize_route_for_humans(path)}. (Bản đồ giữ nguyên {occ} xe)."
+            f"• [t = {now_sec:.1f}s] 🚗 {car['name']} qua cổng -> đi tới ({format_spot_vn(car['path'][-1])}), "
+            f"cách {car['stats']['cost']} bước. Chỉ dẫn: {summarize_route_for_humans(car['path'])}. (Bản đồ giữ nguyên {occ} xe)."
         )
+
+        self._update_button_label(now_sec)
+        self._update_title()
         self._redraw_overlay()
 
-    def _step_cars_loop(self):
+        if self.mode != "cars":
+            self.mode = "cars"
+            self.timer_id = self.root.after(self.FRAME_INTERVAL_MS, self._step_loop)
+
+    def _step_loop(self):
         if self.mode != "cars":
             return
 
-        self.sim_elapsed = time.perf_counter() - self.sim_clock_start
+        self.sim_elapsed = self._current_time_sec()
         self.clock_lbl.configure(text=f"t = {self.sim_elapsed:.1f}s")
-        self._update_add_button_state()
+        self._update_button_label(self.sim_elapsed)
 
-        # Kiểm tra từng xe trên đường: xe nào chạm tới ô đỗ thì ĐÚNG LÚC ĐÓ mới đổi ô 2 (Xanh) -> 3 (Đỏ)
-        changed = False
-        for car in self.active_cars:
-            if not car["parked"] and self.sim_elapsed >= car["spawn_t"] + car["duration"]:
-                gr, gc = car["path"][-1]
-                self.grid[gr][gc] = OCCUPIED
-                car["parked"] = True
-                changed = True
+        # Kiểm tra xe chạm đích thông qua ParkingLotManager của TV4
+        newly_parked = self.manager.update_at_time(self.sim_elapsed)
+        for car in newly_parked:
+            gr, gc = car["path"][-1]
+            rid = self.cell_rects.get((gr, gc))
+            if rid is not None:
+                self.canvas.itemconfig(rid, fill=CELL_COLORS[OCCUPIED], outline=CELL_COLORS[OCCUPIED])
 
-                rid = self.cell_rects.get((gr, gc))
-                if rid is not None:
-                    self.canvas.itemconfig(rid, fill=CELL_COLORS[OCCUPIED], outline=CELL_COLORS[OCCUPIED])
-
-                occ, emp = count_parking_spots(self.grid)
-                self._log(
-                    f"• [t = {self.sim_elapsed:.1f}s] ✅ {car['name']} ĐÃ ĐỖ VÀO Ô ({format_spot_vn((gr, gc))})! "
-                    f"-> Ô này đổi sang Đỏ (3) ({occ}/{occ + emp} xe, còn {emp} chỗ trống)."
-                )
-
-        if changed:
+            occ, emp = count_parking_spots(self.manager.grid)
+            self._log(
+                f"• [t = {self.sim_elapsed:.1f}s] ✅ {car['name']} ĐÃ ĐỖ VÀO Ô ({format_spot_vn((gr, gc))})! "
+                f"-> Ô này đổi sang Đỏ (3) ({occ}/{occ + emp} xe, còn {emp} chỗ trống)."
+            )
+        if newly_parked:
             self._update_title()
 
         self._redraw_overlay()
 
-        any_moving = any(not c["parked"] for c in self.active_cars)
-        cooldown_active = self._remaining_cooldown_sec() > 0.0
+        any_moving = any(not c["parked"] for c in self.manager.cars)
+        cooldown_active = self.manager.remaining_cooldown(self.sim_elapsed) > 0.0
         if any_moving or cooldown_active:
-            self.timer_id = self.root.after(self.FRAME_INTERVAL_MS, self._step_cars_loop)
+            self.timer_id = self.root.after(self.FRAME_INTERVAL_MS, self._step_loop)
         else:
             self.mode = "idle"
             self.timer_id = None
-            self._update_add_button_state()
+            self._update_button_label(self.sim_elapsed)
 
     # ------------------------------------------------------------------
     # XEM QUÁ TRÌNH QUAY LUI DÒ ĐƯỜNG
     # ------------------------------------------------------------------
 
     def on_show_backtracking(self):
+        if any(not c["parked"] for c in self.manager.cars):
+            self._log("⚠ Đang có xe di chuyển trên đường — đợi xe đỗ xong hoặc bấm 'Làm lại bản đồ' để xem vết dò đường.")
+            return
+
         self._stop_timer()
-        self._clear_trace_only()
-        self.active_cars.clear()
+        self._clear_trace()
         self._redraw_overlay()
 
-        path, stats, trace = find_path_backtracking(self.grid, self.entry_node, record_trace=True)
+        path, stats, trace = find_path_backtracking(self.manager.grid, self.manager.entry_node, record_trace=True)
         if not path:
             self._log("❌ Bãi đã kín 100% chỗ trống nên không có lộ trình khả dụng.")
             return
@@ -434,7 +405,7 @@ class SingleMapSequentialGUI:
         cv.delete("all")
         self.cell_rects.clear()
         cs = self.cell_size
-        for r, row in enumerate(self.grid):
+        for r, row in enumerate(self.manager.grid):
             for c, val in enumerate(row):
                 fill = CELL_COLORS.get(val, "#000000")
                 rid = cv.create_rectangle(
@@ -448,7 +419,7 @@ class SingleMapSequentialGUI:
         cv.delete("overlay")
         cs = self.cell_size
 
-        # 1. Vẽ vết dò đường Quay lui
+        # 1. Vẽ vết dò đường Quay lui (nếu đang xem dò đường)
         for r, c in self.backtracked_cells:
             x, y = self._center(r, c)
             cv.create_oval(x - 4, y - 4, x + 4, y + 4, fill="#64748b", outline="", tags="overlay")
@@ -459,12 +430,12 @@ class SingleMapSequentialGUI:
             x, y = self._center(r, c)
             cv.create_oval(x - 5, y - 5, x + 5, y + 5, fill="#0284c7", outline="white", tags="overlay")
 
-        if len(self.preview_path) > 1 and not self.active_cars:
+        if len(self.preview_path) > 1 and not any(not c["parked"] for c in self.manager.cars):
             pts = [coord for r, c in self.preview_path for coord in self._center(r, c)]
             cv.create_line(*pts, fill="#2563eb", width=4, tags="overlay")
 
-        # 2. Vẽ tất cả các xe đang nối đuôi di chuyển trên lối đi
-        for car in self.active_cars:
+        # 2. Vẽ các xe đang di chuyển trên lối đi
+        for car in self.manager.cars:
             if car["parked"] or self.sim_elapsed < car["spawn_t"]:
                 continue
 
@@ -493,5 +464,5 @@ if __name__ == "__main__":
     if not files:
         raise SystemExit("Không tìm thấy file .csv nào trong thư mục 5_grid!")
     root = tk.Tk()
-    SingleMapSequentialGUI(root, files)
+    ParkingSimulatorGUI(root, files)
     root.mainloop()
