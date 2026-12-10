@@ -30,20 +30,14 @@ Khi một ô tô đi vào bãi đỗ xe của trung tâm thương mại (TTTM), 
 ```
 parking_car/
 ├── README.md                       <- file bạn đang đọc
-├── tv4_backtracking_multi_car.py   <- TV4: thuật toán quay lui + chạy demo trên terminal
-├── tv5_simulator_gui.py            <- TV5: giao diện mô phỏng 2D (dùng Tkinter)
+├── tv4_backtracking_multi_car.py   <- thuật toán quay lui + chạy demo trên terminal
+├── tv5_simulator_gui.py            <- giao diện mô phỏng 2D (dùng Tkinter)
 ├── docs/
 │   └── giao-dien.png               <- ảnh chụp giao diện dùng trong README
-└── 5_grid/                         <- DỮ LIỆU BẢN ĐỒ: KHÔNG có trên GitHub, phải tự thêm vào (xem mục 3)
+└── 5_grid/                         <- DỮ LIỆU BẢN ĐỒ:
     ├── 2012-09-11_15_16_58_jpg.rf.61d961a8....csv
     ├── 2012-09-11_15_16_58_jpg.rf.61d961a8....png
     └── ... (3.128 file .csv và 3.128 file .png)
-```
-
-Ghi chú:
-
-- `tv5_simulator_gui.py` gọi các hàm trong `tv4_backtracking_multi_car.py`, nên **hai file .py phải nằm cùng một thư mục** và không được đổi tên file TV4.
-- Mã nguồn phần xử lý ảnh, nhận diện ô trống và dựng lưới (TV1, TV2, TV3) **chưa được đưa lên GitHub**. Repo hiện chỉ có kết quả cuối của phần đó là thư mục dữ liệu `5_grid`.
 
 ## 3. Dữ liệu
 
@@ -58,8 +52,8 @@ Nhóm xử lý ảnh qua các bước sau để ra bản đồ lưới:
 Ảnh gốc 640x640
   -> Nắn phối cảnh (Homography) để nhìn bãi xe từ trên xuống
   -> Đặt khuôn 209 ô đỗ, đánh dấu ô nào trống, ô nào có xe
-  -> Ma trận chi tiết 98x120
-  -> Thu gọn thành lưới 12x36 (mỗi ô đỗ = đúng 1 ô lưới)  =>  thư mục 5_grid
+  -> Ma trận khung 12x36
+  -> Thu gọn thành lưới 12x36 (mỗi ô đỗ = đúng 1 ô lưới) 
 ```
 
 ### 3.2. Thư mục `5_grid`
@@ -78,9 +72,6 @@ Nhóm xử lý ảnh qua các bước sau để ra bản đồ lưới:
 - Bố cục bãi xe giống nhau ở mọi file: **194 ô lối đi, 209 ô đỗ, 27 ô chặn, 2 ô ngoài ảnh**. Chỉ có trạng thái của 209 ô đỗ (trống hay có xe) là thay đổi theo thời gian.
 - **Cổng vào** là ô lối đi ở góc dưới bên phải: **Hàng 11, Cột 35** (hàng và cột đếm từ 0).
 
-### 3.3. Lấy dữ liệu về máy
-
-Thư mục `5_grid` khá nặng (hơn 6.000 file) nên không để trên GitHub. Xin nhóm file **`5_grid.zip`** (khoảng 5 MB), rồi giải nén vào **bên trong thư mục `parking_car`**, sao cho có đường dẫn `parking_car/5_grid/...csv` như sơ đồ ở mục 2.
 
 ## 4. Cài đặt
 
@@ -96,14 +87,6 @@ python3 --version
 python3 -c "import tkinter; print('Tkinter OK')"
 ```
 
-> Trên **Windows**, gõ `python` (hoặc `py`) thay cho `python3` ở mọi lệnh trong file này.
-
-Nếu dòng thứ hai báo lỗi `No module named 'tkinter'`:
-
-- **Windows / macOS:** cài lại Python từ <https://www.python.org/downloads/> (bộ cài này có sẵn Tkinter).
-- **macOS dùng Homebrew:** `brew install python-tk`
-- **Ubuntu / Debian:** `sudo apt install python3-tk`
-
 ### 4.2. Tải mã nguồn
 
 ```bash
@@ -111,22 +94,18 @@ git clone https://github.com/nylh6/parking_car.git
 cd parking_car
 ```
 
-(Không dùng git thì bấm nút **Code > Download ZIP** trên GitHub rồi giải nén.)
-
-Sau đó thêm thư mục `5_grid` vào như hướng dẫn ở mục 3.3. Kiểm tra:
+Sau đó thêm thư mục `5_grid`. Kiểm tra:
 
 ```bash
 ls 5_grid | head -3        # macOS / Linux
 dir 5_grid                 # Windows
 ```
 
-Nếu thấy tên các file `.csv` là đã đúng.
-
 ## 5. Cách chạy
 
 Luôn mở terminal **ở trong thư mục `parking_car`** rồi mới chạy lệnh.
 
-### 5.1. Demo trên terminal (TV4)
+### 5.1. Demo trên terminal
 
 ```bash
 python3 tv4_backtracking_multi_car.py
@@ -154,7 +133,7 @@ run_demo_sequential_cars(frame_index=0, num_cars=3, interval_sec=5)
 #                        ^ số thứ tự bản đồ (0..3127)   ^ số xe   ^ số giây giữa 2 xe
 ```
 
-### 5.2. Giao diện mô phỏng (TV5)
+### 5.2. Giao diện mô phỏng 
 
 ```bash
 python3 tv5_simulator_gui.py
