@@ -1,5 +1,5 @@
 """
-TV4: Thuật toán Quay lui (Backtracking) tìm chỗ đỗ xe cho dòng xe nối tiếp nhau.
+TV4: Thuật toán Quay lui (Backtracking) tìm chỗ đỗ xe & Quản lý xe vào cổng.
 
 Quy ước đúng 5 giá trị ô trên bản đồ lưới 12x36:
     0 (xám đậm)   : chặn - không đi qua / không đỗ được
@@ -7,6 +7,12 @@ Quy ước đúng 5 giá trị ô trên bản đồ lưới 12x36:
     2 (xanh lá)   : ô đỗ trống - đích đến hợp lệ
     3 (đỏ)        : ô có xe - đã có xe đỗ
     4 (xanh dương): ngoài ảnh - vùng ngoài phạm vi camera
+
+Quy tắc vận hành đồng nhất với giao diện TV5:
+- Người dùng chủ động yêu cầu cho từng xe vào cổng (không tự động sinh xe).
+- Xe sau bấm vào phải đủ khoảng cách tối thiểu 5.0 giây so với xe vào trước mới được phép qua cổng.
+- Khi xe đang lăn bánh trên lối đi (1): bản đồ 2D giữ nguyên trạng thái 100%.
+- Đúng thời điểm xe đi vào nằm gọn trong ô đỗ: ô đó mới đổi từ Trống (2) -> Có xe (3).
 
 Chạy trực tiếp:
     python tv4_backtracking_multi_car.py
@@ -20,12 +26,16 @@ import time
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-# 5 hằng số trạng thái bản đồ
+# 5 hằng số trạng thái bản đồ chuẩn của bộ dữ liệu
 BLOCKED = 0
 ROAD = 1
 EMPTY_SPOT = 2
 OCCUPIED = 3
 OUT_OF_VIEW = 4
+
+# Thông số vận hành dùng chung cho cả TV4 và TV5
+GATE_GAP_SEC = 5.0             # Khoảng cách tối thiểu giữa 2 xe qua cổng: 5.0 giây
+CAR_SPEED_CELLS_PER_SEC = 1.2  # Vận tốc di chuyển của xe trên lối đi (ô / giây)
 
 
 # ==============================================================================
@@ -81,8 +91,8 @@ def find_path_backtracking(grid, start, reserved_spots=None, record_trace=False)
     Thuật toán QUAY LUI (Backtracking) tìm đường ngắn nhất từ cổng start tới một ô trống (2).
 
     Tham số:
-        reserved_spots : tập hợp (set) các ô trống đang có xe đi phía trước nhắm tới,
-                         giúp các xe nối đuôi phía sau tự động chọn sang ô trống khác.
+        reserved_spots : tập hợp (set) các ô trống đang có xe vào trước đó trên đường đi tới,
+                         giúp xe vào sau tự động chọn sang ô trống khác mà không tranh chỗ.
     """
     t0 = time.perf_counter()
     rows, cols = len(grid), len(grid[0])
@@ -175,7 +185,83 @@ def find_path_backtracking(grid, start, reserved_spots=None, record_trace=False)
 
 
 # ==============================================================================
-# 3. HÀM HIỂN THỊ KẾT QUẢ & MINH HỌA XE NỐI TIẾP XE (CÁCH NHAU 5 GIÂY)
+# 3. BỘ QUẢN LÝ BÃI ĐỖ & CỔNG VÀO 5 GIÂY (DÙNG CHUNG CHO CẢ TV4 VÀ TV5)
+# ==============================================================================
+
+class ParkingLotManager:
+    """
+    Quản lý xe qua cổng và trạng thái bản đồ 2D (dùng thống nhất ở cả TV4 và TV5):
+    - Chỉ cho xe mới vào cổng khi đã cách xe trước đủ GATE_GAP_SEC (5.0 giây).
+    - Không tự động sinh xe; mỗi xe vào cổng do 1 lệnh gọi request_car_entry().
+    - Chỉ đổi ô đích từ 2 (Xanh lá) -> 3 (Đỏ) đúng lúc xe đi hết lộ trình vào nằm trong ô.
+    """
+
+    def __init__(self, grid, gate_gap_sec=GATE_GAP_SEC, car_speed=CAR_SPEED_CELLS_PER_SEC):
+        self.grid = [row[:] for row in grid]
+        self.entry_node = find_entry_gate(self.grid)
+        self.gate_gap_sec = gate_gap_sec
+        self.car_speed = car_speed
+
+        self.cars = []              # Danh sách xe đã được phép vào bãi
+        self.last_entry_time = None # Thời điểm (giây) xe gần nhất đi qua cổng
+
+    def remaining_cooldown(self, current_time_sec):
+        """Số giây còn phải đợi để đủ khoảng cách 5.0s so với xe trước (0.0 nếu đã đủ)."""
+        if self.last_entry_time is None:
+            return 0.0
+        elapsed = current_time_sec - self.last_entry_time
+        return max(0.0, self.gate_gap_sec - elapsed)
+
+    def request_car_entry(self, current_time_sec):
+        """
+        Xử lý khi bấm nút cho 1 xe vào bãi tại thời điểm current_time_sec.
+        Trả về: (status, info)
+            - status == "COOLDOWN" : Chưa đủ khoảng cách 5.0s với xe trước (bị chặn).
+            - status == "FULL"     : Bãi đã hết chỗ trống khả dụng.
+            - status == "ENTERED"  : Xe được phép vào cổng, info là dict thông tin xe.
+        """
+        self.update_at_time(current_time_sec)
+
+        wait_sec = self.remaining_cooldown(current_time_sec)
+        if wait_sec > 1e-6:
+            passed_sec = self.gate_gap_sec - wait_sec
+            return "COOLDOWN", {"passed_sec": passed_sec, "wait_sec": wait_sec}
+
+        reserved = {c["path"][-1] for c in self.cars if not c["parked"]}
+        path, stats, _ = find_path_backtracking(self.grid, self.entry_node, reserved_spots=reserved)
+        if not path:
+            return "FULL", None
+
+        car_num = len(self.cars) + 1
+        duration = max(0.5, (len(path) - 1) / self.car_speed)
+        car = {
+            "num": car_num,
+            "name": f"Xe {car_num}",
+            "spawn_t": current_time_sec,
+            "duration": duration,
+            "arrive_t": current_time_sec + duration,
+            "path": path,
+            "stats": stats,
+            "parked": False,
+        }
+        self.cars.append(car)
+        self.last_entry_time = current_time_sec
+        return "ENTERED", car
+
+    def update_at_time(self, current_time_sec):
+        """Kiểm tra tại current_time_sec có xe nào vừa đi vào tới ô đỗ không để đổi 2 -> 3."""
+        newly_parked = []
+        for car in self.cars:
+            if not car["parked"] and current_time_sec >= car["arrive_t"]:
+                gr, gc = car["path"][-1]
+                self.grid[gr][gc] = OCCUPIED
+                car["parked"] = True
+                newly_parked.append(car)
+        return newly_parked
+
+
+# ==============================================================================
+# 4. HÀM HIỂN THỊ CHỈ ĐƯỜNG DỄ ĐỌC & KIỂM THỬ TRÊN TERMINAL
 # ==============================================================================
 
 def format_spot_vn(node):
@@ -210,70 +296,80 @@ def summarize_route_for_humans(path):
     return " -> ".join(parts)
 
 
-def run_demo_sequential_cars(frame_index=0, num_cars=3, interval_sec=5):
-    """Minh họa dòng xe nối tiếp nhau đi vào cổng (mỗi xe cách nhau đúng 5 giây)."""
+def run_manual_entry_demo(frame_index=0):
+    """
+    Kiểm thử đúng kịch bản bấm nút cho xe vào cổng (giống hệt thao tác trên giao diện TV5):
+    - Lúc 0.0s : Bấm cho xe vào -> Xe 1 được vào.
+    - Lúc 2.0s : Bấm cho xe tiếp theo vào sớm (< 5.0s) -> Hệ thống CHẶN lại.
+    - Lúc 5.5s : Bấm cho xe tiếp theo vào khi đã đủ >= 5.0s -> Xe 2 được vào cổng.
+    - Khi từng xe đi hết quãng đường tới ô đích -> Bản đồ 2D mới đổi ô đó từ 2 (Xanh) sang 3 (Đỏ).
+    """
     csv_files = discover_dataset_files()
     if not csv_files:
         print("Không tìm thấy file .csv nào trong thư mục 5_grid!")
         return
 
     csv_path = csv_files[min(frame_index, len(csv_files) - 1)]
-    grid = load_grid_csv(csv_path)
-    entry = find_entry_gate(grid)
-    occ_init, emp_init = count_parking_spots(grid)
+    manager = ParkingLotManager(load_grid_csv(csv_path))
+    occ_init, emp_init = count_parking_spots(manager.grid)
     total = occ_init + emp_init
 
-    print("=" * 84)
-    print(f" THUẬT TOÁN QUAY LUI DẪN ĐƯỜNG CHO DÒNG XE NỐI TIẾP NHAU (MỖI XE CÁCH NHAU {interval_sec} GIÂY)")
-    print("=" * 84)
+    print("=" * 86)
+    print(" KIỂM THỬ THUẬT TOÁN QUAY LUI & QUY TẮC CỔNG VÀO CÁCH NHAU 5.0 GIÂY")
+    print("=" * 86)
     print(f" • File bản đồ thực tế : {csv_path.name}")
     print(f" • Hiện trạng ban đầu  : {occ_init}/{total} xe đang đỗ ({emp_init} ô trống)")
-    print(f" • Cổng xe đi vào      : {format_spot_vn(entry)}")
-    print("-" * 84)
+    print(f" • Cổng xe đi vào      : {format_spot_vn(manager.entry_node)}")
+    print("-" * 86)
 
-    active_cars = []  # Danh sách các xe: {"name", "spawn_t", "arrive_t", "path", "parked"}
-    spawned_count = 0
+    # Các thời điểm người dùng bấm nút "Cho Xe vào bãi"
+    button_clicks_sec = [0.0, 2.0, 5.5]
+    timeline_events = sorted(set(button_clicks_sec))
 
-    for t in range(0, 120):
-        # 1. Xe nào vừa chạm tới ô đích ở giây t thì cập nhật ô đó từ Xanh (2) -> Đỏ (3) trước
-        for car in active_cars:
-            if not car["parked"] and t >= car["arrive_t"]:
-                gr, gc = car["path"][-1]
-                grid[gr][gc] = OCCUPIED
-                car["parked"] = True
-                occ_now, emp_now = count_parking_spots(grid)
-                print(f" • Giây {t:>2}s : ✅ {car['name']} ĐÃ ĐỖ VÀO Ô ({format_spot_vn((gr, gc))}) -> Bản đồ tăng lên {occ_now}/{total} xe (còn {emp_now} ô trống).\n")
+    idx = 0
+    while idx < len(timeline_events):
+        t = timeline_events[idx]
 
-        # 2. Cứ mỗi 5 giây (t = 0s, 5s, 10s...) có 1 xe mới nối đuôi tiến vào cổng
-        if spawned_count < num_cars and t == spawned_count * interval_sec:
-            spawned_count += 1
-            car_name = f"Xe {spawned_count}"
-            reserved = {c["path"][-1] for c in active_cars if not c["parked"]}
+        # 1. Cập nhật nếu tại mốc t có xe vừa đi tới nằm gọn trong ô đỗ
+        for parked_car in manager.update_at_time(t):
+            occ_now, emp_now = count_parking_spots(manager.grid)
+            spot = parked_car["path"][-1]
+            print(
+                f" • [t = {t:>4.1f}s] {parked_car['name']} ĐÃ ĐỖ VÀO Ô ({format_spot_vn(spot)})!\n"
+                f"   -> Bản đồ 2D đổi ô này từ Xanh (2) sang Đỏ (3): {occ_now}/{total} xe (còn {emp_now} ô trống).\n"
+            )
 
-            path, stats, _ = find_path_backtracking(grid, entry, reserved_spots=reserved)
-            occ_now, _ = count_parking_spots(grid)
+        # 2. Xử lý nếu tại mốc t người dùng bấm nút "Cho Xe vào bãi"
+        if t in button_clicks_sec:
+            status, info = manager.request_car_entry(t)
+            occ_now, _ = count_parking_spots(manager.grid)
 
-            if path:
-                arrive_t = t + stats["cost"]  # tốc độ 1 ô / giây
-                active_cars.append({
-                    "name": car_name,
-                    "spawn_t": t,
-                    "arrive_t": arrive_t,
-                    "path": path,
-                    "parked": False,
-                })
-                print(f" • Giây {t:>2}s : [{car_name} nối tiếp vào cổng]")
-                print(f"   - Quay lui chọn ô ({format_spot_vn(path[-1])}) — cách {stats['cost']} bước (dự kiến giây {arrive_t}s đỗ xong)")
-                print(f"   - Chỉ dẫn lái xe : {summarize_route_for_humans(path)}")
-                print(f"   - Bản đồ 2D      : Giữ nguyên {occ_now}/{total} xe (vì {car_name} đang trên đường đi).\n")
-            else:
-                print(f" • Giây {t:>2}s : [{car_name} vào cổng] Bãi đã hết chỗ trống -> {car_name} chờ ngoài cổng!\n")
+            if status == "COOLDOWN":
+                print(
+                    f" • [t = {t:>4.1f}s] Bấm cho xe vào quá sớm (mới cách xe trước {info['passed_sec']:.1f}s < 5.0s)!\n"
+                    f"   -> Hệ thống CHẶN chưa cho vào cổng (cần đợi thêm {info['wait_sec']:.1f}s).\n"
+                )
+            elif status == "FULL":
+                print(f" • [t = {t:>4.1f}s] ❌ Bấm cho xe vào nhưng bãi đã hết chỗ trống!\n")
+            elif status == "ENTERED":
+                car = info
+                # Thêm đúng thời điểm xe này tới đích vào danh sách sự kiện cần in ra
+                arrive_t = car["arrive_t"]
+                if arrive_t not in timeline_events:
+                    timeline_events.append(arrive_t)
+                    timeline_events.sort()
 
-        if spawned_count >= num_cars and all(c["parked"] for c in active_cars):
-            break
+                print(
+                    f" • [t = {t:>4.1f}s] Bấm cho xe vào (đủ khoảng cách >= 5.0s) -> {car['name']} qua cổng!\n"
+                    f"   - Quay lui thử {car['stats']['explored']} bước (lùi {car['stats']['backtracks']} lần) -> chọn ({format_spot_vn(car['path'][-1])}), cách {car['stats']['cost']} bước.\n"
+                    f"   - Chỉ dẫn lái xe : {summarize_route_for_humans(car['path'])}.\n"
+                    f"   - Bản đồ 2D      : Giữ nguyên {occ_now}/{total} xe (dự kiến t = {car['arrive_t']:.1f}s xe mới vào tới ô).\n"
+                )
 
-    print("=" * 84)
+        idx += 1
+
+    print("=" * 86)
 
 
 if __name__ == "__main__":
-    run_demo_sequential_cars(frame_index=0, num_cars=3, interval_sec=5)
+    run_manual_entry_demo(0)
