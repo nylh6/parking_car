@@ -1,7 +1,7 @@
 # Dùng quay lui hỗ trợ tìm chỗ đỗ ô tô trong trung tâm thương mại
 Khi một ô tô đi vào bãi đỗ xe của trung tâm thương mại (TTTM), chương trình xem bãi đang còn những ô trống nào, rồi dùng **thuật toán quay lui (backtracking)** để tìm **ô trống gần cổng nhất** và chỉ đường cho xe đi tới đó. Nếu nhiều xe vào nối tiếp nhau (mỗi xe cách nhau 5 giây), xe sau sẽ không bị dẫn tới ô mà xe trước đang đi tới.
 
-![Giao diện mô phỏng: 2 xe đang đi tới 2 ô trống khác nhau](docs/giao-dien.png)
+![Giao diện mô phỏng: 2 xe đang đi tới 2 ô trống khác nhau]
 
 ---
 
