@@ -12,9 +12,7 @@ Khi một ô tô đi vào bãi đỗ xe của trung tâm thương mại (TTTM), 
 3. [Dữ liệu](#3-dữ-liệu)
 4. [Cài đặt](#4-cài-đặt)
 5. [Cách chạy](#5-cách-chạy)
-6. [Thuật toán hoạt động thế nào](#6-thuật-toán-hoạt-động-thế-nào)
-7. [Phân công trong nhóm](#7-phân-công-trong-nhóm)
-8. [Lỗi thường gặp](#8-lỗi-thường-gặp)
+6. [Thuật toán hoạt động ](#6-thuật-toán-hoạt-động)
 
 ---
 
@@ -163,7 +161,7 @@ Cách đọc màn hình:
   **đường xanh đậm** = đường ngắn nhất tìm được cuối cùng.
 - Ô chữ bên dưới bản đồ ghi nhật ký: xe nào vào lúc nào, đi tới ô nào, chỉ đường ra sao, đỗ xong lúc nào.
 
-## 6. Thuật toán hoạt động thế nào
+## 6. Thuật toán hoạt động
 
 Toàn bộ thuật toán nằm trong hàm `find_path_backtracking()` của file `tv4_backtracking_multi_car.py`.
 
