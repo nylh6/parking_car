@@ -1,7 +1,4 @@
 # Dùng quay lui hỗ trợ tìm chỗ đỗ ô tô trong trung tâm thương mại
-
-Bài tập lớn môn **IT3160 Trí tuệ nhân tạo** (Đại học Bách khoa Hà Nội), **Nhóm 7** (5 thành viên).
-
 Khi một ô tô đi vào bãi đỗ xe của trung tâm thương mại (TTTM), chương trình xem bãi đang còn những ô trống nào, rồi dùng **thuật toán quay lui (backtracking)** để tìm **ô trống gần cổng nhất** và chỉ đường cho xe đi tới đó. Nếu nhiều xe vào nối tiếp nhau (mỗi xe cách nhau 5 giây), xe sau sẽ không bị dẫn tới ô mà xe trước đang đi tới.
 
 ![Giao diện mô phỏng: 2 xe đang đi tới 2 ô trống khác nhau](docs/giao-dien.png)
@@ -16,8 +13,6 @@ Khi một ô tô đi vào bãi đỗ xe của trung tâm thương mại (TTTM), 
 4. [Cài đặt](#4-cài-đặt)
 5. [Cách chạy](#5-cách-chạy)
 6. [Thuật toán hoạt động thế nào](#6-thuật-toán-hoạt-động-thế-nào)
-7. [Phân công trong nhóm](#7-phân-công-trong-nhóm)
-8. [Lỗi thường gặp](#8-lỗi-thường-gặp)
 
 ---
 
@@ -230,27 +225,3 @@ Hàm trả về: đường đi (danh sách tọa độ), số bước, số lầ
 | `find_path_backtracking(grid, start, reserved_spots)` | Thuật toán quay lui tìm ô trống gần nhất |
 | `summarize_route_for_humans(path)` | Đổi đường đi thành lời chỉ đường tiếng Việt |
 | `run_demo_sequential_cars(...)` | Chạy demo nhiều xe trên terminal |
-
-## 7. Phân công trong nhóm
-
-| Thành viên | Phụ trách | File trên GitHub |
-|-----------|-----------|------------------|
-| TV1 | Tiền xử lý ảnh PKLot: lọc nhiễu, nắn phối cảnh (Homography), lấy tọa độ các ô đỗ | Chưa có |
-| TV2 | Nhận diện ô trống / có xe, giả lập dòng thời gian và xe vào cổng | Chưa có |
-| TV3 | Dựng bản đồ lưới 2D, cập nhật trạng thái ô theo thời gian, dữ liệu giả để thử | Chưa có (kết quả là thư mục `5_grid`) |
-| TV4 | Thuật toán quay lui + cắt nhánh (nhánh cận), xử lý nhiều xe | `tv4_backtracking_multi_car.py` |
-| TV5 | Giao diện mô phỏng, tích hợp, kiểm thử, báo cáo và slide | `tv5_simulator_gui.py` |
-
-## 8. Lỗi thường gặp
-
-| Thông báo lỗi | Nguyên nhân và cách sửa |
-|---------------|-------------------------|
-| `Không tìm thấy file .csv nào trong thư mục 5_grid!` | Chưa có dữ liệu. Giải nén `5_grid.zip` vào trong thư mục `parking_car` (mục 3.3). |
-| `ModuleNotFoundError: No module named 'tkinter'` | Máy thiếu Tkinter. Xem cách cài ở mục 4.1. Bản terminal (5.1) vẫn chạy được mà không cần Tkinter. |
-| `ModuleNotFoundError: No module named 'tv4_backtracking_multi_car'` | File TV4 bị đổi tên hoặc không nằm cùng thư mục với file TV5. |
-| `python3: command not found` hoặc `'python3' is not recognized` (Windows) | Dùng `python` hoặc `py` thay cho `python3`. |
-| `No such file or directory: 'tv5_simulator_gui.py'` | Terminal đang ở sai thư mục. Gõ `cd` tới thư mục `parking_car` rồi chạy lại. |
-
----
-
-*Khi nộp bài, có thể sao chép file này thành `readme.txt` theo yêu cầu của môn học.*
