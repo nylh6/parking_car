@@ -10,18 +10,17 @@ Module triển khai:
 - Tái tìm đường từ vị trí hiện tại khi có cập nhật trạng thái (frame mới mỗi 5s).
 - Điều phối xung đột đa xe (Car_2 vào sau Car_1 10s) bằng reservation table
   không gian-thời gian (space-time), tránh xung đột đỉnh & xung đột tráo cạnh.
-- Lưu vết quá trình dò đường / cắt tỉa / quay lui (SearchTrace) và trạng thái
-  RESERVED (đã giữ chỗ) để ghép nối trực tiếp với module trực quan hóa TV5.
+- Lưu vết quá trình dò đường / cắt tỉa / quay lui (SearchTrace) để ghép nối
+  trực tiếp với module trực quan hóa TV5.
 - Đo đạc, kiểm thử các ca biên (bãi gần đầy, bãi đầy 100%, 2 xe tranh 1 ô) và
   hỗ trợ nạp dữ liệu lưới thực tế (.json, .csv, .txt, .npy) qua CLI.
 
-Quy ước giá trị ô:
+Quy ước giá trị ô (đúng 5 giá trị 0..4):
     0 (xám đậm)   : chặn - không thể đi qua / không thể đỗ
     1 (xám sáng)  : lối đi - có thể di chuyển qua
     2 (xanh lá)   : ô đỗ trống - đích đến hợp lệ
     3 (đỏ)        : ô có xe - đang bị chiếm dụng
     4 (xanh dương): ngoài ảnh - vùng biên ngoài phạm vi, không thể đi/đỗ
-    5 (vàng cam)  : ô đã giữ chỗ (RESERVED) - phục vụ hiển thị trực quan TV5
 
 Chạy trực tiếp (chạy bộ test + demo chuẩn + benchmark 209 ô):
     python tv4_backtracking_multi_car.py
@@ -69,13 +68,12 @@ Path = List[Node]
 DATASET_DIR: str = r""  # Ví dụ: r"D:\Data_PKLot_Grid"
 DEFAULT_ENTRY: Optional[Node] = None  # Ví dụ: (11, 35) hoặc để None tự nhận diện
 
-# Giá trị ô theo quy ước đề bài (+ mở rộng RESERVED cho TV5).
+# Giá trị ô theo đúng quy ước đề bài (0..4).
 BLOCKED = 0
 ROAD = 1
 EMPTY_SPOT = 2
 OCCUPIED = 3
 OUT_OF_VIEW = 4
-RESERVED = 5
 
 PASSABLE_VALUES = {ROAD, EMPTY_SPOT}
 
@@ -159,7 +157,7 @@ class GridGraph:
 
         - goal hoặc node nằm trong valid_goals (ô đỗ trống 2) là hợp lệ khi là đích.
         - Ô lối đi (1) luôn đi qua được.
-        - Ô 0, 3, 4, 5 không đi vào được.
+        - Ô 0, 3, 4 không đi vào được.
         """
         if not self.in_bounds(node):
             return False
@@ -227,14 +225,13 @@ class GridGraph:
         return spots
 
     def summary_counts(self) -> Dict[str, int]:
-        """Thống kê số lượng từng loại ô trên bản đồ."""
+        """Thống kê số lượng từng loại ô (0..4) trên bản đồ."""
         counts = {
             "BLOCKED(0)": 0,
             "ROAD(1)": 0,
             "EMPTY_SPOT(2)": 0,
             "OCCUPIED(3)": 0,
             "OUT_OF_VIEW(4)": 0,
-            "RESERVED(5)": 0,
         }
         key_map = {
             BLOCKED: "BLOCKED(0)",
@@ -242,7 +239,6 @@ class GridGraph:
             EMPTY_SPOT: "EMPTY_SPOT(2)",
             OCCUPIED: "OCCUPIED(3)",
             OUT_OF_VIEW: "OUT_OF_VIEW(4)",
-            RESERVED: "RESERVED(5)",
         }
         for r in range(self.rows):
             for c in range(self.cols):
@@ -261,27 +257,13 @@ class GridGraph:
                 raise ValueError(f"Node ngoài phạm vi grid: {node}")
             self.set_value(node, value)
 
-    def get_visual_grid(self, reserved_spots: Optional[Iterable[Node]] = None) -> List[List[int]]:
-        """
-        Xuất ma trận lưới phục vụ hiển thị cho TV5, trong đó các ô trống đã được
-        xe giữ chỗ sẽ mang mã RESERVED (5).
-        """
-        vis = [list(row) for row in self.grid]
-        if reserved_spots:
-            for r, c in reserved_spots:
-                if 0 <= r < self.rows and 0 <= c < self.cols and vis[r][c] == EMPTY_SPOT:
-                    vis[r][c] = RESERVED
-        return vis
-
     def render(
         self,
         path: Optional[Sequence[Node]] = None,
         car_positions: Optional[Dict[str, Node]] = None,
-        reserved_spots: Optional[Iterable[Node]] = None,
     ) -> str:
-        """Hiển thị grid dạng ASCII để debug."""
+        """Hiển thị grid dạng ASCII (đúng 5 mã 0..4) để debug."""
         path_set = set(path or [])
-        reserved_set = set(reserved_spots or [])
         car_positions = car_positions or {}
         pos_to_car = {pos: name for name, pos in car_positions.items()}
         symbols = {
@@ -290,20 +272,18 @@ class GridGraph:
             EMPTY_SPOT: "P",
             OCCUPIED: "X",
             OUT_OF_VIEW: "?",
-            RESERVED: "R",
         }
         lines: List[str] = []
         for r in range(self.rows):
             row_symbols: List[str] = []
             for c in range(self.cols):
                 node = (r, c)
-                cell_val = RESERVED if (node in reserved_set and self.grid[r][c] == EMPTY_SPOT) else self.grid[r][c]
                 if node in pos_to_car:
-                    row_symbols.append(pos_to_car[node][-1])  # '1', '2', ...
+                    row_symbols.append(pos_to_car[node][-1])
                 elif node in path_set and self.grid[r][c] in (ROAD, EMPTY_SPOT):
                     row_symbols.append("*")
                 else:
-                    row_symbols.append(symbols.get(cell_val, "!"))
+                    row_symbols.append(symbols.get(self.grid[r][c], "!"))
             lines.append(" ".join(row_symbols))
         return "\n".join(lines)
 
@@ -907,19 +887,89 @@ def format_performance_table(rows: List[Dict[str, object]]) -> str:
     return "\n".join(lines)
 
 
+def format_spot_vn(node: Optional[Node]) -> str:
+    """Hiển thị vị trí ô dễ đọc cho người không chuyên IT."""
+    if node is None:
+        return "Hết chỗ"
+    return f"Hàng {node[0]}, Cột {node[1]}"
+
+
+def summarize_route_for_humans(path: Sequence[Node]) -> str:
+    """
+    Chuyển danh sách tọa độ [(11,35), (10,35), ...] thành lời chỉ đường tự nhiên
+    như Google Maps: 'Đi lên 5 ô -> Rẽ trái 4 ô -> Đỗ vào ô (Hàng 5, Cột 31)'.
+    """
+    if not path:
+        return "Không có đường đi (Bãi đã kín chỗ)"
+    if len(path) == 1:
+        return f"Đỗ ngay tại {format_spot_vn(path[0])}"
+
+    raw_dirs = path_to_directions(path)
+    grouped: List[Tuple[str, int]] = []
+    for d in raw_dirs:
+        if grouped and grouped[-1][0] == d:
+            grouped[-1] = (d, grouped[-1][1] + 1)
+        else:
+            grouped.append((d, 1))
+
+    phrases: List[str] = []
+    for idx, (d, count) in enumerate(grouped):
+        is_first = idx == 0
+        if d == "UP":
+            verb = "Đi thẳng lên" if is_first else "Rẽ lên"
+            phrases.append(f"{verb} {count} ô")
+        elif d == "DOWN":
+            verb = "Đi thẳng xuống" if is_first else "Rẽ xuống"
+            phrases.append(f"{verb} {count} ô")
+        elif d == "LEFT":
+            verb = "Đi sang trái" if is_first else "Rẽ trái"
+            phrases.append(f"{verb} {count} ô")
+        elif d == "RIGHT":
+            verb = "Đi sang phải" if is_first else "Rẽ phải"
+            phrases.append(f"{verb} {count} ô")
+        elif d == "WAIT":
+            phrases.append(f"Dừng nhường đường {count} giây")
+        else:
+            phrases.append(f"Di chuyển {count} ô")
+
+    phrases[-1] = phrases[-1] + f" vào chỗ đỗ ({format_spot_vn(path[-1])})"
+    return " -> ".join(phrases)
+
+
+def format_friendly_comparison_table(
+    headers: List[str],
+    rows: List[List[str]],
+    group_every: int = 2,
+) -> str:
+    """Kẻ bảng tiếng Việt thông thoáng, tự động tách vạch ngang giữa từng ảnh."""
+    widths = [len(h) for h in headers]
+    for r in rows:
+        for i, cell in enumerate(r):
+            widths[i] = max(widths[i], len(cell))
+
+    def fmt_line(cells: List[str]) -> str:
+        return "| " + " | ".join(cell.ljust(widths[i]) for i, cell in enumerate(cells)) + " |"
+
+    sep = "+-" + "-+-".join("-" * w for w in widths) + "-+"
+    lines = [sep, fmt_line(headers), sep]
+    for idx, r in enumerate(rows):
+        lines.append(fmt_line(r))
+        if group_every > 0 and (idx + 1) % group_every == 0 and (idx + 1) < len(rows):
+            lines.append(sep)
+    lines.append(sep)
+    return "\n".join(lines)
+
+
 def compare_backtracking_algorithms(
     graph: GridGraph,
     start: Node,
     goal: Optional[Node] = None,
-    label: str = "case",
+    label: str = "Bãi xe",
     pure_max_expansions: Optional[int] = 100_000,
 ) -> Tuple[SearchResult, SearchResult, str]:
     """
-    Chạy và so sánh Pure Backtracking vs Backtracking + Branch & Bound.
-
-    - Nếu goal=None: tự động tìm đường tới ô đỗ trống gần nhất theo lộ trình thực tế.
-    - pure_max_expansions đặt ngưỡng an toàn mặc định (100,000) để không treo máy
-      khi test trên lưới thực tế kích thước lớn.
+    Chạy và so sánh Dò thủ công (Quay lui thuần) vs Dò thông minh (Nhánh cận),
+    trả về bảng tiếng Việt dễ hiểu cho cả người không làm IT.
     """
     pure_finder = BacktrackingPathfinder(
         graph.copy(),
@@ -939,22 +989,37 @@ def compare_backtracking_algorithms(
         pure = pure_finder.find_nearest_spot(start, max_expansions=pure_max_expansions)
         bb = bb_finder.find_nearest_spot(start)
 
-    rows = []
-    for res in (pure, bb):
-        algo_name = res.algorithm + (" (capped)" if res.stats.hit_expansion_limit else "")
-        rows.append(
-            {
-                "Case": label,
-                "Algorithm": algo_name,
-                "Found": res.stats.found,
-                "PathCost": res.stats.best_cost,
-                "ExecTime(s)": f"{res.stats.execution_time_sec:.6f}",
-                "BacktrackSteps": res.stats.backtrack_steps,
-                "ExploredStates": res.stats.explored_states,
-                "PrunedByBound": res.stats.pruned_by_bound,
-            }
-        )
-    return pure, bb, format_performance_table(rows)
+    headers = [
+        "Tình trạng bãi xe",
+        "Cách tìm đường",
+        "Chỗ đỗ tìm ra",
+        "Quãng đường",
+        "Thời gian tìm",
+        "Số lần đi thử phải lùi lại",
+    ]
+    pure_bt = pure.stats.backtrack_steps
+    bb_bt = bb.stats.backtrack_steps
+    saved_pct = (1.0 - bb_bt / pure_bt) * 100.0 if pure_bt > 0 else 0.0
+
+    friendly_rows = [
+        [
+            label,
+            "1. Dò mù hết bãi (Quay lui)",
+            format_spot_vn(pure.path[-1]) if pure.path else "Hết chỗ",
+            f"{pure.stats.best_cost} bước" if pure.stats.best_cost is not None else "-",
+            f"{pure.stats.execution_time_sec * 1000:.2f} mili-giây",
+            f"{pure_bt:,} lần",
+        ],
+        [
+            label,
+            "2. Dò thông minh (Nhánh cận)",
+            format_spot_vn(bb.path[-1]) if bb.path else "Hết chỗ",
+            f"{bb.stats.best_cost} bước" if bb.stats.best_cost is not None else "-",
+            f"{bb.stats.execution_time_sec * 1000:.2f} mili-giây",
+            f"Chỉ {bb_bt:,} lần (Giảm {saved_pct:.1f}%)" if pure_bt > bb_bt else f"{bb_bt:,} lần",
+        ],
+    ]
+    return pure, bb, format_friendly_comparison_table(headers, friendly_rows, group_every=2)
 
 
 def path_to_directions(path: Sequence[Node]) -> List[str]:
@@ -1411,7 +1476,7 @@ def _read_xlsx_first_sheet(file_path: FilePath) -> List[List[int]]:
 
 def load_grid_from_file(file_path: str) -> Tuple[GridGraph, Optional[Node]]:
     """
-    Đọc ma trận bản đồ lưới (0..5) từ file thực tế của nhóm (.csv, .xlsx, .json, .npy, .txt).
+    Đọc ma trận bản đồ lưới (0..4) từ file thực tế của nhóm (.csv, .xlsx, .json, .npy, .txt).
 
     Hỗ trợ:
     - .csv / .txt: các số cách nhau bởi dấu phẩy, chấm phẩy, tab, khoảng trắng (ví dụ lưới 12x36).
@@ -1499,11 +1564,11 @@ REPORT_OUTPUT_FILENAME = "tv4_ket_qua_danh_gia_dataset.csv"
 
 
 def _looks_like_grid_csv(file_path: FilePath) -> bool:
-    """Kiểm tra nhanh file .csv / .xlsx có phải ma trận lưới hợp lệ (gồm các số 0..5) hay không."""
+    """Kiểm tra nhanh file .csv / .xlsx có phải ma trận lưới hợp lệ (gồm đúng các số 0..4) hay không."""
     if file_path.suffix.lower() == ".xlsx":
         try:
             rows = _read_xlsx_first_sheet(file_path)
-            return len(rows) >= 2 and len(rows[0]) >= 2 and all(x in (0, 1, 2, 3, 4, 5) for x in rows[0])
+            return len(rows) >= 2 and len(rows[0]) >= 2 and all(x in (0, 1, 2, 3, 4) for x in rows[0])
         except Exception:
             return False
     try:
@@ -1521,7 +1586,7 @@ def _looks_like_grid_csv(file_path: FilePath) -> bool:
                 if len(tokens) < 2:
                     return False
                 vals = [int(float(t)) for t in tokens]
-                return all(v in (0, 1, 2, 3, 4, 5) for v in vals)
+                return all(v in (0, 1, 2, 3, 4) for v in vals)
         return False
     except Exception:
         return False
@@ -1622,16 +1687,14 @@ def _resolve_entry_for_graph(graph: GridGraph, entry_override: Optional[Node]) -
 def run_single_frame_multicar_demo(
     frame_item: DatasetFrameItem,
     entry_override: Optional[Node] = None,
-    car2_delay_sec: int = 5,
-    section_title: str = "MÔ PHỎNG ĐA XE TRÊN 1 BẢN ĐỒ CỐ ĐỊNH (CHỈ ĐỔI TRẠNG THÁI KHI XE ĐÃ VÀO Ô)",
+    car2_delay_sec: int = 4,
+    section_title: str = "2. MÔ PHỎNG DẪN ĐƯỜNG CHO 2 XE VÀO BÃI",
 ) -> Dict[str, object]:
     """
-    Mô phỏng chuẩn trên 1 bản đồ thực tế cố định (KHÔNG tự ý nhảy sang ảnh khác khi xe đang đi):
-    - Khi Car_1 đang di chuyển trên đường: bản đồ trạng thái 2D GIỮ NGUYÊN 100%.
-    - Khi Car_2 xuất hiện lúc Car_1 vẫn đang đi (t = car2_delay_sec): bản đồ 2D CŨNG GIỮ NGUYÊN 100%!
-      (Car_2 tự tránh ô đích & tránh đường Car_1 nhờ ReservationTable ngầm).
-    - CHỈ đúng giây xe thực sự chui hẳn vào trong ô đỗ (sync_arrived_cars) thì ô đó trên bản đồ
-      2D mới chuyển từ EMPTY_SPOT (2 - Xanh lá) sang OCCUPIED (3 - Đỏ)!
+    Mô phỏng dẫn đường dễ hiểu như kể chuyện đời thường:
+    - Không in mảng tọa độ rối mắt, thay bằng lời chỉ đường 'Đi thẳng -> Rẽ trái...'.
+    - Không in ma trận ký tự . # X P khó nhìn.
+    - Chỉ đổi số xe đang đỗ trên bản đồ đúng giây xe thực sự đi vào ô.
     """
     g0, file_entry = load_grid_from_file(str(frame_item.grid_path))
     entry = _resolve_entry_for_graph(g0, entry_override or file_entry)
@@ -1641,12 +1704,10 @@ def run_single_frame_multicar_demo(
     emp_init = counts_init["EMPTY_SPOT(2)"]
     tot_spots = occ_init + emp_init
 
-    print("\n" + "=" * 92)
-    print(section_title)
-    print("=" * 92)
-    print(f"Bản đồ sử dụng : {frame_item.grid_path.name}")
-    print(f"Ảnh PNG đi kèm : {frame_item.image_path.name if frame_item.image_path else '(không có)'}")
-    print(f"Trạng thái đầu : {occ_init}/{tot_spots} ô có xe ({emp_init} ô trống) | Cổng vào: {entry}")
+    print("\n" + "-" * 92)
+    print(f" {section_title}")
+    print(f" (Ảnh kiểm thử: {frame_item.grid_path.name[:19]} — Hiện có {occ_init}/{tot_spots} xe đang đỗ, còn {emp_init} chỗ trống)")
+    print("-" * 92)
 
     coord = ParkingCoordinator(g0)
     res1 = coord.plan_for_car(
@@ -1656,22 +1717,21 @@ def run_single_frame_multicar_demo(
     )
     res2: Optional[SearchResult] = None
 
+    if not res1.stats.found:
+        print(" • Giây thứ 0 : [Xe 1 vào cổng] Bãi đã kín sạch chỗ -> Hệ thống báo Xe 1 chờ ngoài cổng!")
+        return {"car1": res1, "car2": None, "conflicts": []}
+
     c1_arr = coord.get_car_arrival_time("Car_1")
-    print(
-        f"\n[t=0s] Car_1 xuất phát từ cổng {entry} hướng tới ô {res1.path[-1] if res1.path else None} "
-        f"(dự kiến vào ô lúc t={c1_arr}s)."
-    )
-    print(
-        f"       -> Trạng thái bản đồ 2D: GIỮ NGUYÊN ({coord.graph.summary_counts()['OCCUPIED(3)']}/{tot_spots} ô có xe, "
-        f"ô {res1.path[-1] if res1.path else None} vẫn là EMPTY_SPOT=2 vì xe chưa tới nơi)."
-    )
+    c1_spot_str = format_spot_vn(res1.path[-1])
+    print(f" • Giây thứ 0  : [Xe 1 vào cổng từ góc dưới bên phải]")
+    print(f"   - Chỗ đỗ tốt nhất được chọn : {c1_spot_str} (cách cổng {res1.stats.best_cost} bước, giây thứ {c1_arr} sẽ tới).")
+    print(f"   - Chỉ dẫn lái xe cho Xe 1   : {summarize_route_for_humans(res1.path)}.")
+    print(f"   - Bảng điện tử bãi xe       : Vẫn báo {occ_init}/{tot_spots} xe (giữ nguyên vì Xe 1 chưa vào tới ô).")
 
     t = 1
     max_t = 60
     while t <= max_t:
-        # Đúng thời điểm Car_2 xuất hiện khi Car_1 vẫn đang đi trên đường
         if t == car2_delay_sec:
-            c1_pos_now = coord.get_car_position("Car_1", t)
             occ_before_c2 = coord.graph.summary_counts()["OCCUPIED(3)"]
             res2 = coord.plan_for_car(
                 CarRequest(car_id="Car_2", entry_node=entry, arrival_time_sec=t),
@@ -1680,27 +1740,24 @@ def run_single_frame_multicar_demo(
             )
             occ_after_c2 = coord.graph.summary_counts()["OCCUPIED(3)"]
             c2_arr = coord.get_car_arrival_time("Car_2")
-            print(
-                f"\n[t={t}s] Car_2 XUẤT HIỆN tại cổng {entry} (lúc này Car_1 đang đi giữa đường tại {c1_pos_now}):"
-            )
+            print(f"\n • Giây thứ {t:<2} : [Xe 2 nối đuôi vào cổng khi Xe 1 mới đi được nửa đường]")
             if res2.stats.found:
-                print(
-                    f"       -> Car_2 tự né lộ trình của Car_1 và nhắm tới ô {res2.path[-1]} (dự kiến vào ô lúc t={c2_arr}s)."
-                )
+                c2_spot_str = format_spot_vn(res2.path[-1])
+                print(f"   - Hệ thống biết Xe 1 đang đi tới ({c1_spot_str}) nên tự động chỉ Xe 2 sang chỗ khác!")
+                print(f"   - Chỗ đỗ chọn cho Xe 2      : {c2_spot_str} (cách cổng {res2.stats.best_cost} bước, giây thứ {c2_arr} sẽ tới).")
+                print(f"   - Chỉ dẫn lái xe cho Xe 2   : {summarize_route_for_humans(res2.path)}.")
             else:
-                print("       -> Bãi không còn thêm ô trống cho Car_2!")
-            print(
-                f"       -> Trạng thái bản đồ 2D: KHÔNG THAY ĐỔI ({occ_before_c2}/{tot_spots} -> {occ_after_c2}/{tot_spots} ô có xe)!"
-            )
+                print(f"   - Chỗ trống duy nhất đã dành cho Xe 1 -> Hệ thống báo Xe 2 chờ ngoài cổng!")
+            print(f"   - Bảng điện tử bãi xe       : Vẫn giữ nguyên {occ_before_c2}/{tot_spots} -> {occ_after_c2}/{tot_spots} xe (không đổi sớm).")
 
-        # Kiểm tra xem tại giây t này đã có xe nào THỰC SỰ CHUI VÀO Ô ĐỖ chưa
         newly_parked = coord.sync_arrived_cars(t)
         for cid, spot in newly_parked:
+            car_vn = "Xe 1" if cid == "Car_1" else ("Xe 2" if cid == "Car_2" else cid)
             now_occ = coord.graph.summary_counts()["OCCUPIED(3)"]
+            now_emp = tot_spots - now_occ
             print(
-                f"\n[t={t}s] ✅ {cid} ĐÃ VÀO TỚI Ô {spot}! "
-                f"-> Bây giờ bản đồ 2D mới cập nhật ô {spot} từ Trống (2) sang Có xe (3) "
-                f"({now_occ}/{tot_spots} ô có xe)."
+                f"\n • Giây thứ {t:<2} : ✅ {car_vn} ĐÃ ĐỖ GỌN VÀO Ô ({format_spot_vn(spot)})!\n"
+                f"   -> Đúng lúc này bản đồ mới cập nhật thành Đã có xe: {now_occ}/{tot_spots} xe (còn {now_emp} chỗ trống)."
             )
 
         if t >= car2_delay_sec:
@@ -1714,12 +1771,8 @@ def run_single_frame_multicar_demo(
         {cid: p for cid, p, _ in items},
         start_times={cid: st for cid, _, st in items},
     )
-    print("\nBản đồ 2D sau khi các xe đã vào nằm hẳn trong ô (ô đỗ của xe vừa vào đã chuyển thành 'X'):")
-    print(coord.graph.render())
-    print(
-        f"\nKiểm tra xung đột Space-Time giữa các xe: "
-        f"{'PASS (0 xung đột đỉnh/cạnh)' if not conflicts else conflicts}"
-    )
+    safety_text = "AN TOÀN TUYỆT ĐỐI (2 xe không cắt mặt hay va chạm nhau ở bất kỳ giây nào)" if not conflicts else str(conflicts)
+    print(f"\n 📌 Kiểm tra va chạm: {safety_text}.")
     return {"car1": res1, "car2": res2, "conflicts": conflicts}
 
 
@@ -1781,31 +1834,26 @@ def run_real_dataset_pipeline(
     entry = _resolve_entry_for_graph(first_graph, entry_override or first_file_entry)
 
     print("=" * 92)
-    print("TV4 - CHẠY THỰC NGHIỆM TRÊN BỘ DỮ LIỆU THẬT CỦA BẠN (CSV + PNG)")
+    print(" HỆ THỐNG TÌM CHỖ ĐỖ XE THÔNG MINH - BÁO CÁO KẾT QUẢ CHẠY DỮ LIỆU THẬT")
     print("=" * 92)
-    print(f"Thư mục dữ liệu     : {FilePath(data_dir).resolve()}")
-    print(f"Tổng số frame (.csv): {len(frames)} file (trên tổng {len(all_frames)} file tìm thấy)")
-    print(f"Số ảnh PNG/JPG khớp : {paired_png_count}/{len(frames)} file")
-    print(f"Kích thước ma trận  : {first_graph.rows} hàng x {first_graph.cols} cột")
-    print(f"Tọa độ cổng vào     : {entry} (giá trị ô = {first_graph.value(entry)})")
+    print(f" • Thư mục dữ liệu        : {FilePath(data_dir).resolve()}")
+    print(f" • Số ảnh bãi xe kiểm tra : {len(frames):,} ảnh (kèm {paired_png_count:,} ảnh gốc PNG)")
+    print(f" • Sơ đồ bãi xe           : {first_graph.rows} hàng x {first_graph.cols} cột | Cổng xe vào: Góc dưới-phải ({format_spot_vn(entry)})")
 
     # ------------------------------------------------------------------
-    # PHẦN 1: ĐO HIỆU NĂNG TRÊN TOÀN BỘ HÀNG TRĂM FILE TRONG DATASET
+    # PHẦN 1: SO SÁNH 2 CÁCH TÌM ĐƯỜNG TRÊN TOÀN BỘ DỮ LIỆU
     # ------------------------------------------------------------------
     print("\n" + "-" * 92)
-    print(f"PHẦN 1: ĐÁNH GIÁ HIỆU NĂNG (KHÔNG CẮT TỈA vs NHÁNH CẬN) TRÊN {len(frames)} FILE THẬT")
+    print(f" 1. ĐỌ TỐC ĐỘ: 'DÒ MÙ HẾT BÃI' vs 'DÒ THÔNG MINH (NHÁNH CẬN)' TRÊN {len(frames):,} ẢNH")
     print("-" * 92)
 
     csv_report_rows: List[Dict[str, object]] = []
-    sample_table_rows: List[Dict[str, object]] = []
+    friendly_sample_rows: List[List[str]] = []
 
     total_pure_time = 0.0
     total_bb_time = 0.0
     total_pure_bt = 0
     total_bb_bt = 0
-    total_pure_exp = 0
-    total_bb_exp = 0
-    total_bb_pruned = 0
     found_frames = 0
     full_frames = 0
 
@@ -1842,9 +1890,6 @@ def run_real_dataset_pipeline(
         total_bb_time += bb_res.stats.execution_time_sec
         total_pure_bt += pure_res.stats.backtrack_steps
         total_bb_bt += bb_res.stats.backtrack_steps
-        total_pure_exp += pure_res.stats.explored_states
-        total_bb_exp += bb_res.stats.explored_states
-        total_bb_pruned += bb_res.stats.pruned_by_bound
 
         speedup = (
             pure_res.stats.execution_time_sec / bb_res.stats.execution_time_sec
@@ -1854,110 +1899,110 @@ def run_real_dataset_pipeline(
 
         csv_report_rows.append(
             {
-                "FrameIndex": idx,
-                "CSVFile": item.grid_path.name,
-                "PNGFile": item.image_path.name if item.image_path else "",
-                "OccupiedSpots": occ,
-                "EmptySpots": emp,
-                "TotalSpots": tot_spots,
-                "OccupancyRate(%)": f"{(occ * 100.0 / tot_spots):.1f}" if tot_spots else "0.0",
-                "Found": bb_res.stats.found,
-                "OptimalSpot": str(bb_res.path[-1]) if bb_res.path else "",
-                "OptimalCost": bb_res.stats.best_cost if bb_res.stats.best_cost is not None else "",
-                "Pure_Time_ms": f"{pure_res.stats.execution_time_sec * 1000:.3f}",
-                "Pure_Backtracks": pure_res.stats.backtrack_steps,
-                "Pure_Explored": pure_res.stats.explored_states,
-                "Pure_HitCap": pure_res.stats.hit_expansion_limit,
-                "BB_Time_ms": f"{bb_res.stats.execution_time_sec * 1000:.3f}",
-                "BB_Backtracks": bb_res.stats.backtrack_steps,
-                "BB_Explored": bb_res.stats.explored_states,
-                "BB_PrunedByBound": bb_res.stats.pruned_by_bound,
-                "Speedup_x": f"{speedup:.2f}",
+                "STT_Anh": idx + 1,
+                "Ten_File_CSV": item.grid_path.name,
+                "So_Xe_Dang_Do": occ,
+                "So_Cho_Trong": emp,
+                "Tong_So_Cho": tot_spots,
+                "Ti_Le_Day(%)": f"{(occ * 100.0 / tot_spots):.1f}" if tot_spots else "0.0",
+                "Ket_Qua_Tim": "Tìm thấy chỗ" if bb_res.stats.found else "Bãi kín 100%",
+                "Cho_Do_Toi_Uu": format_spot_vn(bb_res.path[-1]) if bb_res.path else "Hết chỗ",
+                "Khoang_Cach(Buoc)": bb_res.stats.best_cost if bb_res.stats.best_cost is not None else "",
+                "Chi_Dan_Lai_Xe": summarize_route_for_humans(bb_res.path),
+                "Do_Thu_Cong_Thoi_Gian(ms)": f"{pure_res.stats.execution_time_sec * 1000:.3f}",
+                "Do_Thu_Cong_So_Lan_Lui": pure_res.stats.backtrack_steps,
+                "Do_Thong_Minh_Thoi_Gian(ms)": f"{bb_res.stats.execution_time_sec * 1000:.3f}",
+                "Do_Thong_Minh_So_Lan_Lui": bb_res.stats.backtrack_steps,
+                "Nhanh_Hon_Gap(Lan)": f"{speedup:.1f}",
             }
         )
 
-        # Lưu 5 frame đầu + frame đông nhất để in bảng mẫu gọn đẹp trên terminal
-        if idx < 5:
-            short_label = f"F{idx}:{occ}/{tot_spots}"
-            for r in (pure_res, bb_res):
-                sample_table_rows.append(
-                    {
-                        "Case": short_label,
-                        "Algorithm": r.algorithm + ("*" if r.stats.hit_expansion_limit else ""),
-                        "Found": r.stats.found,
-                        "PathCost": r.stats.best_cost,
-                        "ExecTime(s)": f"{r.stats.execution_time_sec:.6f}",
-                        "BacktrackSteps": r.stats.backtrack_steps,
-                        "ExploredStates": r.stats.explored_states,
-                        "PrunedByBound": r.stats.pruned_by_bound,
-                    }
-                )
+        # Chỉ lấy 3 ảnh đầu tiên đưa vào bảng ví dụ trên màn hình cho gọn và thoáng mắt
+        if idx < 3:
+            p_bt = pure_res.stats.backtrack_steps
+            b_bt = bb_res.stats.backtrack_steps
+            saved_p = (1.0 - b_bt / p_bt) * 100.0 if p_bt > 0 else 0.0
+            situation = f"Ảnh {idx + 1}: Còn {emp} chỗ ({occ}/{tot_spots} xe)"
+            spot_text = format_spot_vn(bb_res.path[-1]) if bb_res.path else "Hết chỗ"
+            dist_text = f"{bb_res.stats.best_cost} bước" if bb_res.stats.best_cost is not None else "-"
 
-        if (idx + 1) % 50 == 0 or (idx + 1) == len(frames):
+            friendly_sample_rows.append(
+                [
+                    situation,
+                    "1. Dò mù hết bãi (Quay lui)",
+                    spot_text,
+                    dist_text,
+                    f"{pure_res.stats.execution_time_sec * 1000:.2f} mili-giây",
+                    f"{p_bt:,} lần lùi",
+                ]
+            )
+            friendly_sample_rows.append(
+                [
+                    situation,
+                    "2. Dò thông minh (Nhánh cận)",
+                    spot_text,
+                    dist_text,
+                    f"{bb_res.stats.execution_time_sec * 1000:.2f} mili-giây",
+                    f"Chỉ {b_bt:,} lần (Giảm {saved_p:.1f}%)",
+                ]
+            )
+
+        if (idx + 1) % 500 == 0 or (idx + 1) == len(frames):
             elapsed = time.perf_counter() - t_batch_start
-            print(f"  -> Đã xử lý {idx + 1}/{len(frames)} file ({elapsed:.2f}s)...")
+            print(f"   ... Đang chấm điểm tự động: xong {idx + 1:,}/{len(frames):,} ảnh ({elapsed:.1f} giây)")
 
-    print("\nBảng đối chiếu mẫu trên các frame thực tế đầu tiên:")
-    print(format_performance_table(sample_table_rows))
+    friendly_headers = [
+        "Tình trạng bãi xe",
+        "Cách tìm đường",
+        "Chỗ đỗ tìm ra",
+        "Quãng đường",
+        "Thời gian tìm",
+        "Số lần đi thử phải lùi lại",
+    ]
+    print("\n Ví dụ dễ hiểu trên 3 ảnh thực tế đầu tiên:")
+    print(format_friendly_comparison_table(friendly_headers, friendly_sample_rows, group_every=2))
 
     n = len(frames)
     bt_reduction_pct = (1.0 - (total_bb_bt / total_pure_bt)) * 100.0 if total_pure_bt > 0 else 0.0
     overall_speedup = total_pure_time / total_bb_time if total_bb_time > 1e-9 else 1.0
+    avg_pure_ms = (total_pure_time / n) * 1000.0
+    avg_bb_ms = (total_bb_time / n) * 1000.0
 
-    summary_rows = [
-        {
-            "Case": f"AVG({n} files)",
-            "Algorithm": "Pure Backtracking",
-            "Found": f"{found_frames}/{n}",
-            "PathCost": "-",
-            "ExecTime(s)": f"{total_pure_time / n:.6f}",
-            "BacktrackSteps": f"{total_pure_bt / n:.1f}",
-            "ExploredStates": f"{total_pure_exp / n:.1f}",
-            "PrunedByBound": "0.0",
-        },
-        {
-            "Case": f"AVG({n} files)",
-            "Algorithm": "Backtracking + Branch & Bound",
-            "Found": f"{found_frames}/{n}",
-            "PathCost": "-",
-            "ExecTime(s)": f"{total_bb_time / n:.6f}",
-            "BacktrackSteps": f"{total_bb_bt / n:.1f}",
-            "ExploredStates": f"{total_bb_exp / n:.1f}",
-            "PrunedByBound": f"{total_bb_pruned / n:.1f}",
-        },
-    ]
-    print(f"\n TỔNG HỢP HIỆU NĂNG TRUNG BÌNH TRÊN TOÀN BỘ {n} FILE THẬT:")
-    print(format_performance_table(summary_rows))
-    print(
-        f" => Nhánh cận giúp GIẢM {bt_reduction_pct:.2f}% số bước quay lui "
-        f"và TĂNG TỐC {overall_speedup:.1f} lần trên dữ liệu thực tế của bạn! "
-        f"(Số frame bãi đầy 100%: {full_frames})"
-    )
+    print(f"\n 📌 TÓM TẮT KẾT QUẢ TRUNG BÌNH TRÊN CẢ {n:,} ẢNH:")
+    print(f"    • Số ảnh còn chỗ & đã tìm ra đường ngắn nhất : {found_frames:,}/{n:,} ảnh.")
+    print(f"    • Số ảnh bãi đã đỗ kín 100% (không còn chỗ)  : {full_frames:,} ảnh (hệ thống tự báo Hết chỗ an toàn).")
+    print(f"    • Cách 1 - Dò mù hết bãi (Không cắt nhánh)   : Mất {avg_pure_ms:.2f} mili-giây/ảnh | Phải lùi lại {total_pure_bt / n:,.0f} lần/ảnh.")
+    print(f"    • Cách 2 - Dò thông minh (Có Nhánh cận)      : Chỉ {avg_bb_ms:.2f} mili-giây/ảnh | Chỉ lùi lại {total_bb_bt / n:,.0f} lần/ảnh.")
+    print(f"    => KẾT LUẬN: Cách tìm thông minh NHANH GẤP {overall_speedup:.1f} LẦN và bỏ qua được {bt_reduction_pct:.1f}% số bước dò thừa!")
 
-    # Xuất file báo cáo CSV để mở bằng Excel làm báo cáo/slide
-    report_path = FilePath(__file__).resolve().parent / REPORT_OUTPUT_FILENAME
+    # Chỉ ghi đè file báo cáo tổng khi chạy toàn bộ bộ dữ liệu (không ghi đè khi test nhanh vài file)
+    out_name = REPORT_OUTPUT_FILENAME if max_files is None else f"tv4_mau_{n}_file.csv"
+    report_path = FilePath(__file__).resolve().parent / out_name
     with report_path.open("w", encoding="utf-8-sig", newline="") as f_out:
         writer = csv.DictWriter(f_out, fieldnames=list(csv_report_rows[0].keys()))
         writer.writeheader()
         writer.writerows(csv_report_rows)
-    print(f" => Đã xuất toàn bộ bảng số liệu {n} file ra: {report_path}")
+    print(f"    => File bảng điểm Excel tiếng Việt đã lưu tại: {report_path.name}")
 
     # ------------------------------------------------------------------
-    # PHẦN 2: MÔ PHỎNG ĐA XE TRÊN 1 BẢN ĐỒ CỐ ĐỊNH (XE VÀO TỚI Ô MỚI ĐỔI TRẠNG THÁI 2D)
+    # PHẦN 2: MÔ PHỎNG DẪN ĐƯỜNG 2 XE DẠNG KỂ CHUYỆN DỄ HIỂU
     # ------------------------------------------------------------------
     run_single_frame_multicar_demo(
         frame_item=frames[0],
         entry_override=entry_override,
-        car2_delay_sec=4,  # Car_2 xuất hiện lúc t=4s ngay khi Car_1 mới đi nửa đường (t=0..10s)
-        section_title="PHẦN 2: MÔ PHỎNG ĐA XE (XE 2 VÀO KHI XE 1 ĐANG ĐI - BẢN ĐỒ CHỈ ĐỔI KHI XE VÀO TỚI Ô)",
+        car2_delay_sec=4,
+        section_title="2. MÔ PHỎNG DẪN ĐƯỜNG CHO 2 XE VÀO BÃI (KHI BÃI CÒN NHIỀU CHỖ)",
     )
     if most_crowded_idx != 0:
         run_single_frame_multicar_demo(
             frame_item=frames[most_crowded_idx],
             entry_override=entry_override,
             car2_delay_sec=5,
-            section_title=f"PHẦN 3: KIỂM THỬ CA BIÊN BÃI GẦN ĐẦY (FRAME #{most_crowded_idx})",
+            section_title=f"3. KIỂM THỬ KHI BÃI SẮP ĐẦY KÍN CHỖ (ẢNH #{most_crowded_idx + 1})",
         )
+    print("\n" + "=" * 92)
+    print(" 💡 MẸO: Muốn xem hình ảnh bãi xe màu + ô tô di chuyển trực quan, hãy mở và chạy file: tv5_simulator_gui.py")
+    print("=" * 92)
 
 
 def test_custom_grid_file(file_path: str, entry_arg: Optional[str] = None) -> None:
@@ -1972,7 +2017,7 @@ def test_custom_grid_file(file_path: str, entry_arg: Optional[str] = None) -> No
         entry = _resolve_entry_for_graph(graph, None)
 
     counts = graph.summary_counts()
-    total_spots = counts["EMPTY_SPOT(2)"] + counts["OCCUPIED(3)"] + counts["RESERVED(5)"]
+    total_spots = counts["EMPTY_SPOT(2)"] + counts["OCCUPIED(3)"]
 
     print("=" * 84)
     print(f"CHẠY TRÊN FILE DỮ LIỆU THẬT: {file_path}")
@@ -2012,8 +2057,8 @@ def test_custom_grid_file(file_path: str, entry_arg: Optional[str] = None) -> No
         start_times={cid: st for cid, _, st in items},
     )
     print(f" - Kiểm tra xung đột space-time: {'PASS (0 xung đột)' if not conflicts else conflicts}")
-    print("\nBản đồ trực quan ASCII (lộ trình Car_1 = '*', R = các ô đã giữ chỗ):")
-    print(coord.graph.render(path=r1.path, reserved_spots=coord.get_reserved_spots().keys()))
+    print(f" - Chỉ dẫn Xe 1: {summarize_route_for_humans(r1.path)}")
+    print(f" - Chỉ dẫn Xe 2: {summarize_route_for_humans(r2.path)}")
 
 
 SAVED_DATASET_PATH_CACHE = FilePath(__file__).resolve().parent / ".dataset_dir_cache.txt"
