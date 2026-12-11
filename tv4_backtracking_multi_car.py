@@ -295,20 +295,6 @@ def summarize_route_for_humans(path):
     parts[-1] += f" vào chỗ đỗ ({format_spot_vn(path[-1])})"
     return " -> ".join(parts)
 
-
-def run_manual_entry_demo(frame_index=0):
-    """
-    Kiểm thử đúng kịch bản bấm nút cho xe vào cổng (giống hệt thao tác trên giao diện TV5):
-    - Lúc 0.0s : Bấm cho xe vào -> Xe 1 được vào.
-    - Lúc 2.0s : Bấm cho xe tiếp theo vào sớm (< 5.0s) -> Hệ thống CHẶN lại.
-    - Lúc 5.5s : Bấm cho xe tiếp theo vào khi đã đủ >= 5.0s -> Xe 2 được vào cổng.
-    - Khi từng xe đi hết quãng đường tới ô đích -> Bản đồ 2D mới đổi ô đó từ 2 (Xanh) sang 3 (Đỏ).
-    """
-    csv_files = discover_dataset_files()
-    if not csv_files:
-        print("Không tìm thấy file .csv nào trong thư mục 5_grid!")
-        return
-
     csv_path = csv_files[min(frame_index, len(csv_files) - 1)]
     manager = ParkingLotManager(load_grid_csv(csv_path))
     occ_init, emp_init = count_parking_spots(manager.grid)
